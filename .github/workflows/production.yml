@@ -1,0 +1,93 @@
+name: Promote or roll back training production
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful CI and staging run ID (artifact retained for 30 days)
+        required: true
+        type: string
+      purpose:
+        description: Deployment purpose
+        type: choice
+        options: [release, rollback]
+        default: release
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: training-production
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/github-script@v7
+        id: source
+        env:
+          SOURCE_RUN: ${{ inputs.source_run }}
+        with:
+          script: |
+            if (!/^\d+$/.test(process.env.SOURCE_RUN)) throw new Error('Enter a numeric workflow run ID');
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: Number(process.env.SOURCE_RUN)});
+            if (run.path !== '.github/workflows/ci.yml' || run.head_branch !== 'main' || run.event !== 'push' || run.conclusion !== 'success' || run.head_repository.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+              throw new Error('Only successful main-branch CI and staging artifacts from this repository can be deployed');
+            }
+            core.setOutput('sha', run.head_sha);
+            await core.summary.addHeading('Artifact selected for approval').addRaw(`Commit: ${run.head_sha}\n\nSource: ${run.html_url}\n`).write();
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: training-production
+      url: ${{ vars.DEPLOY_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.validate.outputs.sha }}
+          path: dist
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+      - name: Check artifact identity and environment configuration
+        env:
+          EXPECTED_SHA: ${{ needs.validate.outputs.sha }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$DEPLOY_URL" && test -n "$PROJECT" && test -n "$ACCOUNT"
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(JSON.parse(readFileSync('dist/version.json')).commit,process.env.EXPECTED_SHA)"
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PROJECT_NAME }} --branch=main
+      - name: Verify deployed commit
+        env:
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+          EXPECTED_SHA: ${{ needs.validate.outputs.sha }}
+        run: node scripts/smoke.mjs | tee production-proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-proof-${{ github.run_id }}
+          path: production-proof.json
+          retention-days: 30
+      - name: Record evidence
+        env:
+          SHA: ${{ needs.validate.outputs.sha }}
+          PURPOSE: ${{ inputs.purpose }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+        run: |
+          echo "### Training production: $PURPOSE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "URL: $DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
