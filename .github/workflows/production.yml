@@ -47,7 +47,7 @@ jobs:
       name: training-production
       url: ${{ vars.DEPLOY_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - uses: actions/setup-node@v4
