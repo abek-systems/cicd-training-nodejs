@@ -68,7 +68,7 @@ jobs:
         run: |
           test -n "$DEPLOY_URL" && test -n "$PROJECT" && test -n "$ACCOUNT"
           node --input-type=module -e "import {readFileSync} from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(JSON.parse(readFileSync('dist/version.json')).commit,process.env.EXPECTED_SHA)"
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
