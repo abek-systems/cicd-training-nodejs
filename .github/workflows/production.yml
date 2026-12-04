@@ -35,6 +35,8 @@ jobs:
             if (run.path !== '.github/workflows/ci.yml' || run.head_branch !== 'main' || run.event !== 'push' || run.conclusion !== 'success' || run.head_repository.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
               throw new Error('Only successful main-branch CI and staging artifacts from this repository can be deployed');
             }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {...context.repo, run_id: run.id, per_page: 100});
+            if (!jobs.some(job => job.name === 'staging' && job.conclusion === 'success')) throw new Error('Staging deployment must have passed; CI-only runs cannot be promoted');
             core.setOutput('sha', run.head_sha);
             await core.summary.addHeading('Artifact selected for approval').addRaw(`Commit: ${run.head_sha}\n\nSource: ${run.html_url}\n`).write();
   deploy:

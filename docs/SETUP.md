@@ -35,6 +35,8 @@ For `training-production`, set an instructor as required deployment reviewer. Wi
 
 Public demonstration repositories support the Free-plan controls used here; private organization repositories have paid-plan restrictions. Do not buy an upgrade without company approval.
 
+Set repository Actions variable `DEPLOYMENTS_ENABLED` to `true` only after hosting and both environments are configured. Before this, CI checks/builds run and staging is explicitly skipped. A skipped staging run cannot be promoted.
+
 ## First verified delivery
 
 1. Push `main`. Wait for **CI and staging** to finish successfully. Confirm the staging version JSON contains the full pushed commit, and save its run ID.

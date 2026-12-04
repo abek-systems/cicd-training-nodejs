@@ -30,7 +30,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   staging:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && vars.DEPLOYMENTS_ENABLED == 'true'
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
